@@ -64,34 +64,37 @@ services:
   # Microservices
   # ============================================
 
-  # User Service (Node.js/Express) - Authentication JWT
+  # User Service (Node.js/Express)
   user-service:
     build: ./services/user-service
     container_name: learning-user-service
     restart: unless-stopped
     ports:
-      - "3001:3001"
+      - "8002:8002"
     environment:
-      - PORT=3001
+      - PORT=8002
       - MONGODB_URI=mongodb://mongodb:27017/learning-platform
       - JWT_SECRET=your-super-secret-jwt-key-change-this-in-production
+      - REDIS_URL=redis://redis:6379
     depends_on:
       mongodb:
+        condition: service_started
+      redis:
         condition: service_started
     networks:
       - learning-network
 
-  # Course Service (FastAPI) - Course management
+  # Course Service (FastAPI)
   course-service:
     build: ./services/course-service
     container_name: learning-course-service
     restart: unless-stopped
     ports:
-      - "3002:3002"
+      - "8001:8001"
     environment:
       - DATABASE_URL=postgresql://admin:admin123@postgres:5432/learning_platform
-      - REDIS_URL=redis://redis:6379/0
-      - PORT=3002
+      - REDIS_URL=redis://redis:6379
+      - PORT=8001
     depends_on:
       postgres:
         condition: service_started
@@ -100,18 +103,18 @@ services:
     networks:
       - learning-network
 
-  # Analytics Service (FastAPI) - Tracking and reporting
+  # Analytics Service (FastAPI)
   analytics-service:
     build: ./services/analytics-service
     container_name: learning-analytics-service
     restart: unless-stopped
     ports:
-      - "3003:3003"
+      - "8003:8003"
     environment:
       - DATABASE_URL=postgresql://admin:admin123@postgres:5432/learning_platform
-      - REDIS_URL=redis://redis:6379/0
-      - COURSE_SERVICE_URL=http://course-service:3002
-      - PORT=3003
+      - REDIS_URL=redis://redis:6379
+      - COURSE_SERVICE_URL=http://course-service:8001
+      - PORT=8003
     depends_on:
       postgres:
         condition: service_started
@@ -122,21 +125,21 @@ services:
     networks:
       - learning-network
 
-  # AI Tutor Service (FastAPI + LLM) - AI-powered assistant
+  # AI Tutor Service (FastAPI)
   ai-tutor-service:
     build: ./services/ai-tutor-service
     container_name: learning-ai-tutor-service
     restart: unless-stopped
     ports:
-      - "3004:3004"
+      - "8004:8004"
     environment:
       - DATABASE_URL=postgresql://admin:admin123@postgres:5432/learning_platform
-      - REDIS_URL=redis://redis:6379/0
-      - COURSE_SERVICE_URL=http://course-service:3002
-      - USER_SERVICE_URL=http://user-service:3001
+      - REDIS_URL=redis://redis:6379
+      - COURSE_SERVICE_URL=http://course-service:8001
+      - USER_SERVICE_URL=http://user-service:8002
       - USE_LOCAL_LLM=true
       - OPENAI_API_KEY=
-      - PORT=3004
+      - PORT=8004
     depends_on:
       postgres:
         condition: service_started
@@ -150,61 +153,69 @@ services:
       - learning-network
 
   # ============================================
-  # Optional Services (to be added later)
+  # API Gateway (Nginx)
   # ============================================
+  
+  nginx-gateway:
+    image: nginx:alpine
+    container_name: learning-nginx-gateway
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - user-service
+      - course-service
+      - analytics-service
+      - ai-tutor-service
+    networks:
+      - learning-network
 
-  # n8n Automation - Workflow automation
-  # n8n-automation:
-  #   image: n8nio/n8n:latest
-  #   container_name: learning-n8n
-  #   restart: unless-stopped
-  #   ports:
-  #     - "5678:5678"
-  #   environment:
-  #     - N8N_BASIC_AUTH_ACTIVE=true
-  #     - N8N_BASIC_AUTH_USER=admin
-  #     - N8N_BASIC_AUTH_PASSWORD=admin123
-  #     - N8N_HOST=localhost
-  #     - N8N_PORT=5678
-  #     - WEBHOOK_URL=http://localhost:5678/
-  #   volumes:
-  #     - n8n_data:/home/node/.n8n
-  #   networks:
-  #     - learning-network
+  # ============================================
+  # Frontend Next.js
+  # ============================================
+  
+  learning-frontend:
+    build: ./frontend/learning-portal
+    container_name: learning-frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:80/api
+      - NEXT_PUBLIC_COURSE_API=http://localhost:80/api/courses
+      - NEXT_PUBLIC_AUTH_API=http://localhost:80/api/auth
+      - NEXT_PUBLIC_AI_API=http://localhost:80/api/ai
+    depends_on:
+      - nginx-gateway
+      - user-service
+      - course-service
+      - ai-tutor-service
+    networks:
+      - learning-network
 
-  # API Gateway (Nginx) - Reverse proxy
-  # nginx-gateway:
-  #   build: ./infrastructure/nginx
-  #   container_name: learning-nginx-gateway
-  #   restart: unless-stopped
-  #   ports:
-  #     - "80:80"
-  #     - "443:443"
-  #   depends_on:
-  #     - user-service
-  #     - course-service
-  #     - analytics-service
-  #     - ai-tutor-service
-  #   networks:
-  #     - learning-network
-
-  # Frontend (Next.js) - Learning Portal
-  # learning-portal:
-  #   build: ./frontend/learning-portal
-  #   container_name: learning-portal
-  #   restart: unless-stopped
-  #   ports:
-  #     - "3000:3000"
-  #   environment:
-  #     - NEXT_PUBLIC_API_URL=http://localhost:3001
-  #     - NEXT_PUBLIC_COURSE_API=http://localhost:3002
-  #     - NEXT_PUBLIC_AI_API=http://localhost:3004
-  #   depends_on:
-  #     - user-service
-  #     - course-service
-  #     - ai-tutor-service
-  #   networks:
-  #     - learning-network
+  # ============================================
+  # n8n Automation (Optionnel)
+  # ============================================
+  
+  n8n-automation:
+    image: n8nio/n8n:latest
+    container_name: learning-n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=admin
+      - N8N_BASIC_AUTH_PASSWORD=admin123
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - n8n_data:/home/node/.n8n
+    networks:
+      - learning-network
 
 # ============================================
 # Networks
@@ -223,5 +234,4 @@ volumes:
   postgres_data:
   redis_data:
   minio_data:
-  # n8n_data:  # Uncomment when adding n8n
-  
+  n8n_data:

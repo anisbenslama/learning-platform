@@ -1,0 +1,137 @@
+{
+  "name": "Student Feedback Automation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhookTrigger",
+      "typeVersion": 1,
+      "position": [250, 300],
+      "webhookId": "feedback-webhook"
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "feedback_id",
+              "value": "={{ $json.id }}"
+            },
+            {
+              "name": "user_id",
+              "value": "={{ $json.userId }}"
+            },
+            {
+              "name": "course_id",
+              "value": "={{ $json.courseId }}"
+            },
+            {
+              "name": "rating",
+              "value": "={{ $json.rating }}"
+            },
+            {
+              "name": "comment",
+              "value": "={{ $json.comment }}"
+            }
+          ]
+        }
+      },
+      "id": "transform-data",
+      "name": "Transform Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "text": "={{ \"Analyse du feedback: \" + $json.comment }}",
+        "options": {
+          "systemMessage": "Tu es un assistant qui analyse les feedbacks des étudiants. Résume le commentaire et donne une note de satisfaction sur 10."
+        }
+      },
+      "id": "ai-analysis",
+      "name": "AI Analysis",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1,
+      "position": [650, 300]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "analysis_result",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        }
+      },
+      "id": "add-analysis",
+      "name": "Add Analysis to Data",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "operation": "insert",
+        "table": "feedback_analysis",
+        "columns": "feedback_id,user_id,course_id,rating,comment,analysis,created_at",
+        "values": "={{ $json.feedback_id }},={{ $json.user_id }},={{ $json.course_id }},={{ $json.rating }},={{ $json.comment }},={{ $json.analysis_result }},={{ new Date().toISOString() }}"
+      },
+      "id": "save-to-db",
+      "name": "Save to PostgreSQL",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "channel": "C076MB3J2SJ",
+        "text": "📊 **Nouveau Feedback Reçu**\n\n**Étudiant:** {{$json.user_id}}\n**Cours:** {{$json.course_id}}\n**Note:** {{$json.rating}}/5\n**Commentaire:** {{$json.comment}}\n**Analyse IA:** {{$json.analysis_result}}",
+        "sendAsUser": true
+      },
+      "id": "slack-notification",
+      "name": "Slack Notification",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2,
+      "position": [1250, 300]
+    },
+    {
+      "parameters": {
+        "email": "={{ $json.user_id }}@example.com",
+        "subject": "Merci pour votre feedback !",
+        "text": "Merci d'avoir partagé votre avis sur le cours. Votre feedback nous aide à nous améliorer !\n\nRésumé de votre feedback : {{$json.comment}}\n\nL'équipe Learning Platform"
+      },
+      "id": "email-notification",
+      "name": "Email Notification",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 1,
+      "position": [1250, 500]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{"node": "Transform Data", "type": "main", "index": 0}]]
+    },
+    "Transform Data": {
+      "main": [[{"node": "AI Analysis", "type": "main", "index": 0}]]
+    },
+    "AI Analysis": {
+      "main": [[{"node": "Add Analysis to Data", "type": "main", "index": 0}]]
+    },
+    "Add Analysis to Data": {
+      "main": [
+        [{"node": "Save to PostgreSQL", "type": "main", "index": 0}],
+        [{"node": "Slack Notification", "type": "main", "index": 0}],
+        [{"node": "Email Notification", "type": "main", "index": 0}]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1.0.0"
+}

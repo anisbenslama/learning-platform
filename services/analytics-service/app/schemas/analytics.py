@@ -1,85 +1,90 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List, Dict, Any
+from pydantic import BaseModel
 from datetime import datetime, date
-from enum import Enum
+from typing import Optional, List
 
-class EventType(str, Enum):
-    COURSE_VIEW = "course_view"
-    LESSON_VIEW = "lesson_view"
-    COURSE_ENROLLMENT = "course_enrollment"
-    LESSON_COMPLETION = "lesson_completion"
-    COURSE_COMPLETION = "course_completion"
-    SEARCH = "search"
-    REVIEW = "review"
-    AI_CHAT = "ai_chat"
-    QUIZ_ATTEMPT = "quiz_attempt"
-
-class AnalyticsEventCreate(BaseModel):
-    event_type: EventType
-    user_id: int
-    course_id: Optional[int] = None
-    lesson_id: Optional[int] = None
-    metadata: Optional[Dict[str, Any]] = {}
+class CourseViewCreate(BaseModel):
+    course_id: str
+    user_id: Optional[str] = None
     ip_address: Optional[str] = None
     user_agent: Optional[str] = None
-    session_id: Optional[str] = None
+    referrer: Optional[str] = None
 
-class AnalyticsEvent(AnalyticsEventCreate):
-    id: int
+class CourseViewResponse(BaseModel):
+    id: str
+    course_id: str
+    user_id: Optional[str]
+    viewed_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class UserActivityCreate(BaseModel):
+    user_id: str
+    activity_type: str
+    course_id: Optional[str] = None
+    lesson_id: Optional[str] = None
+    metadata: Optional[str] = None
+
+class UserActivityResponse(BaseModel):
+    id: str
+    user_id: str
+    activity_type: str
+    course_id: Optional[str]
+    lesson_id: Optional[str]
     created_at: datetime
     
     class Config:
         from_attributes = True
 
-# Dashboard Schemas
-class DateRange(BaseModel):
-    start_date: Optional[date] = None
-    end_date: Optional[date] = None
-    period: Optional[str] = Field(None, pattern="^(day|week|month|year)$")
-
-class CourseStats(BaseModel):
-    course_id: int
-    course_title: str
-    views: int
-    enrollments: int
-    completions: int
-    average_progress: float
+class DailyStatsResponse(BaseModel):
+    id: str
+    date: date
+    total_users: int
+    new_users: int
+    total_courses: int
+    new_courses: int
+    total_enrollments: int
+    new_enrollments: int
+    total_views: int
+    total_completions: int
     revenue: float
+    
+    class Config:
+        from_attributes = True
 
-class DashboardOverview(BaseModel):
+class InstructorPerformanceResponse(BaseModel):
+    id: str
+    instructor_id: str
+    course_id: str
+    total_enrollments: int
+    completions: int
+    avg_rating: float
+    total_reviews: int
+    total_revenue: float
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class CourseAnalyticsResponse(BaseModel):
+    course_id: str
+    title: str
+    total_views: int
+    total_enrollments: int
+    completions: int
+    completion_rate: float
+    avg_rating: float
+    total_revenue: float
+    daily_views: List[dict]
+    daily_enrollments: List[dict]
+
+class DashboardResponse(BaseModel):
     total_users: int
     total_courses: int
     total_enrollments: int
-    total_views: int
-    total_completions: int
     total_revenue: float
-    average_rating: float
-    active_users_today: int
-    conversion_rate: float
-
-class TimeSeriesData(BaseModel):
-    date: date
-    value: int
-    metric: str
-
-class TopCoursesResponse(BaseModel):
-    most_viewed: List[CourseStats]
-    most_enrolled: List[CourseStats]
-    highest_rated: List[CourseStats]
-
-class UserEngagement(BaseModel):
-    user_id: int
-    user_name: str
-    total_views: int
-    total_time_spent: int
-    courses_enrolled: int
-    courses_completed: int
-    last_active: datetime
-
-class AnalyticsReport(BaseModel):
-    overview: DashboardOverview
-    daily_stats: List[TimeSeriesData]
-    top_courses: TopCoursesResponse
-    category_distribution: Dict[str, int]
-    level_distribution: Dict[str, int]
+    completion_rate: float
+    daily_active_users: int
+    top_courses: List[dict]
+    recent_activities: List[UserActivityResponse]
     

@@ -1,93 +1,112 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.orm import Session
-from typing import List, Optional
-from ..core.database import get_db
-from ..models.course import Course, Lesson, Enrollment
-from ..schemas.course import (
-    CourseCreate, Course as CourseSchema, 
-    LessonCreate, EnrollmentCreate
+from typing import Optional, List
+from app.core.database import get_db
+from app.schemas.course import (
+    CourseCreate, CourseResponse, CourseUpdate,
+    LessonCreate, LessonResponse,
+    EnrollmentResponse, EnrollmentCreate
 )
+from app.services.course_service import CourseService
+from app.models.course import Course, Lesson, Enrollment
 
-router = APIRouter(prefix="/courses", tags=["courses"])
+router = APIRouter()
 
-@router.post("/", response_model=CourseSchema, status_code=status.HTTP_201_CREATED)
-async def create_course(
-    course: CourseCreate,
-    instructor_id: int = Query(...),
+# ==================== Course Endpoints ====================
+
+@router.get("/", response_model=List[CourseResponse])
+def get_courses(
+    category: Optional[str] = Query(None),
+    level: Optional[str] = Query(None),
     db: Session = Depends(get_db)
 ):
-    db_course = Course(**course.dict(), instructor_id=instructor_id)
-    db.add(db_course)
-    db.commit()
-    db.refresh(db_course)
-    return db_course
-
-@router.get("/", response_model=List[CourseSchema])
-async def get_courses(
-    skip: int = 0,
-    limit: int = 100,
-    category: Optional[str] = None,
-    level: Optional[str] = None,
-    db: Session = Depends(get_db)
-):
-    query = db.query(Course).filter(Course.is_published == True)
-    
-    if category:
-        query = query.filter(Course.category == category)
-    if level:
-        query = query.filter(Course.level == level)
-    
-    courses = query.offset(skip).limit(limit).all()
+    """Récupérer tous les cours avec filtres optionnels"""
+    courses = CourseService.get_all_courses(db, category, level)
     return courses
 
-@router.get("/{course_id}", response_model=CourseSchema)
-async def get_course(course_id: int, db: Session = Depends(get_db)):
-    course = db.query(Course).filter(Course.id == course_id).first()
+@router.get("/{course_id}", response_model=CourseResponse)
+def get_course(course_id: str, db: Session = Depends(get_db)):
+    """Récupérer un cours par son ID"""
+    course = CourseService.get_course_by_id(db, course_id)
     if not course:
         raise HTTPException(status_code=404, detail="Course not found")
     return course
 
-@router.post("/{course_id}/lessons", response_model=LessonCreate)
-async def add_lesson(
-    course_id: int,
+@router.post("/", response_model=CourseResponse, status_code=status.HTTP_201_CREATED)
+def create_course(
+    course: CourseCreate,
+    instructor_id: str = "instructor_001",  # À remplacer par JWT
+    db: Session = Depends(get_db)
+):
+    """Créer un nouveau cours"""
+    return CourseService.create_course(db, course, instructor_id)
+
+@router.put("/{course_id}", response_model=CourseResponse)
+def update_course(
+    course_id: str,
+    course_update: CourseUpdate,
+    db: Session = Depends(get_db)
+):
+    """Mettre à jour un cours"""
+    course = CourseService.update_course(db, course_id, course_update)
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found")
+    return course
+
+@router.delete("/{course_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_course(course_id: str, db: Session = Depends(get_db)):
+    """Supprimer un cours"""
+    deleted = CourseService.delete_course(db, course_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Course not found")
+
+# ==================== Lesson Endpoints ====================
+
+@router.get("/{course_id}/lessons", response_model=List[LessonResponse])
+def get_lessons(course_id: str, db: Session = Depends(get_db)):
+    """Récupérer toutes les leçons d'un cours"""
+    return CourseService.get_lessons_by_course(db, course_id)
+
+@router.post("/{course_id}/lessons", response_model=LessonResponse, status_code=status.HTTP_201_CREATED)
+def create_lesson(
+    course_id: str,
     lesson: LessonCreate,
-    instructor_id: int = Query(...),
     db: Session = Depends(get_db)
 ):
-    course = db.query(Course).filter(Course.id == course_id).first()
-    if not course or course.instructor_id != instructor_id:
-        raise HTTPException(status_code=403, detail="Not authorized")
-    
-    db_lesson = Lesson(**lesson.dict(), course_id=course_id)
-    db.add(db_lesson)
-    db.commit()
-    db.refresh(db_lesson)
-    return db_lesson
+    """Ajouter une leçon à un cours"""
+    course = CourseService.get_course_by_id(db, course_id)
+    if not course:
+        raise HTTPException(status_code=404, detail="Course not found")
+    return CourseService.create_lesson(db, course_id, lesson)
 
-@router.post("/enroll")
-async def enroll_course(
+# ==================== Enrollment Endpoints ====================
+
+@router.post("/{course_id}/enroll", response_model=EnrollmentResponse)
+def enroll_in_course(
+    course_id: str,
     enrollment: EnrollmentCreate,
-    user_id: int = Query(...),
     db: Session = Depends(get_db)
 ):
-    existing = db.query(Enrollment).filter(
-        Enrollment.user_id == user_id,
-        Enrollment.course_id == enrollment.course_id
-    ).first()
-    
-    if existing:
+    """Inscrire un utilisateur à un cours"""
+    result = CourseService.enroll_user(db, enrollment.user_id, course_id)
+    if not result:
         raise HTTPException(status_code=400, detail="Already enrolled")
-    
-    db_enrollment = Enrollment(user_id=user_id, **enrollment.dict())
-    db.add(db_enrollment)
-    db.commit()
-    db.refresh(db_enrollment)
-    return {"message": "Successfully enrolled", "enrollment_id": db_enrollment.id}
+    return result
 
-@router.get("/my-enrollments", response_model=List[Enrollment])
-async def get_my_enrollments(
-    user_id: int = Query(...),
+@router.get("/user/{user_id}/enrollments", response_model=List[EnrollmentResponse])
+def get_user_enrollments(user_id: str, db: Session = Depends(get_db)):
+    """Récupérer les inscriptions d'un utilisateur"""
+    return CourseService.get_user_enrollments(db, user_id)
+
+@router.put("/{course_id}/progress")
+def update_progress(
+    course_id: str,
+    user_id: str,
+    progress: float,
     db: Session = Depends(get_db)
 ):
-    enrollments = db.query(Enrollment).filter(Enrollment.user_id == user_id).all()
-    return enrollments
+    """Mettre à jour la progression d'un utilisateur"""
+    result = CourseService.update_progress(db, user_id, course_id, progress)
+    if not result:
+        raise HTTPException(status_code=404, detail="Enrollment not found")
+    return {"message": "Progress updated", "progress": progress}

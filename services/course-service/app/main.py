@@ -1,13 +1,18 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .api import courses
-from .core.database import engine, Base
+from app.api import courses
+from app.core.database import engine, Base
 
-# Create tables
+# Créer les tables
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Course Service", version="1.0.0")
+app = FastAPI(
+    title="Course Service",
+    description="Microservice de gestion des cours",
+    version="1.0.0"
+)
 
+# CORS Configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -16,11 +21,13 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.include_router(courses.router)
+# Routes
+app.include_router(courses.router, prefix="/api/courses", tags=["Courses"])
 
+# Health check
 @app.get("/health")
 async def health_check():
-    return {"status": "OK", "service": "course-service", "timestamp": "2026-05-09"}
+    return {"status": "healthy", "service": "course-service"}
 
 @app.get("/")
 async def root():

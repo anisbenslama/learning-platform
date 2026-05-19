@@ -1,26 +1,29 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from .api import events, dashboard
-from .core.database import engine, Base
-import logging
+from prometheus_client import make_asgi_app
+import redis
+import os
+from dotenv import load_dotenv
 
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+from app.api import analytics
+from app.core.database import engine, Base
 
-# Create tables
-try:
-    Base.metadata.create_all(bind=engine)
-    logger.info("Analytics database tables created successfully")
-except Exception as e:
-    logger.error(f"Error creating tables: {e}")
+load_dotenv()
+
+# Créer les tables
+Base.metadata.create_all(bind=engine)
+
+# Configuration Redis
+REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379")
+redis_client = redis.from_url(REDIS_URL)
 
 app = FastAPI(
     title="Analytics Service",
-    version="1.0.0",
-    description="Analytics and tracking service for learning platform"
+    description="Service de métriques et analytics pour la plateforme",
+    version="1.0.0"
 )
 
-# CORS
+# CORS Configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -29,34 +32,48 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Routes
-app.include_router(events.router)
-app.include_router(dashboard.router)
+# Prometheus metrics
+metrics_app = make_asgi_app()
+app.mount("/metrics", metrics_app)
 
+# Routes
+app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics"])
+
+# ==================== HEALTH CHECK ====================
 @app.get("/health")
 async def health_check():
+    # Vérifier Redis
+    redis_status = "healthy"
+    try:
+        redis_client.ping()
+    except:
+        redis_status = "unhealthy"
+    
+    # Vérifier Database
+    db_status = "healthy"
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except:
+        db_status = "unhealthy"
+    
     return {
-        "status": "OK",
+        "status": "healthy" if redis_status == "healthy" and db_status == "healthy" else "degraded",
         "service": "analytics-service",
-        "timestamp": "2026-05-09"
+        "timestamp": __import__('datetime').datetime.now().isoformat(),
+        "checks": {
+            "redis": redis_status,
+            "database": db_status
+        }
     }
 
 @app.get("/")
 async def root():
-    return {
-        "message": "Analytics Service is running",
-        "version": "1.0.0",
-        "endpoints": [
-            "/events/track",
-            "/events/realtime",
-            "/dashboard/overview",
-            "/dashboard/daily",
-            "/dashboard/top-courses",
-            "/dashboard/report"
-        ]
-    }
+    return {"message": "Analytics Service is running"}
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=3003)
+# ==================== SHUTDOWN ====================
+@app.on_event("shutdown")
+async def shutdown_event():
+    redis_client.close()
     

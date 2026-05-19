@@ -1,30 +1,83 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
-require('dotenv').config();
+const dotenv = require('dotenv');
 
-const authRoutes = require('./routes/authRoutes');
+// Load environment variables
+dotenv.config();
+
+// Import routes
+const authRoutes = require('./routes/auth');
+const userRoutes = require('./routes/users');
+
+// Import services
+const redisClient = require('./services/redis');
 
 const app = express();
+const PORT = process.env.PORT || 8002;
 
-// Middleware
+// ==================== MIDDLEWARE ====================
 app.use(cors());
 app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
 
-// Routes
+// ==================== DATABASE CONNECTION ====================
+mongoose.connect(process.env.MONGODB_URI, {
+    useNewUrlParser: true,
+    useUnifiedTopology: true,
+})
+.then(() => console.log('✅ MongoDB connected'))
+.catch(err => console.error('❌ MongoDB connection error:', err));
+
+// ==================== REDIS CONNECTION ====================
+redisClient.connect().catch(console.error);
+
+redisClient.on('connect', () => console.log('✅ Redis connected'));
+redisClient.on('error', (err) => console.error('❌ Redis error:', err));
+
+// ==================== ROUTES ====================
 app.use('/api/auth', authRoutes);
+app.use('/api/users', userRoutes);
 
-// Health check
+// ==================== HEALTH CHECK ====================
 app.get('/health', (req, res) => {
-  res.json({ status: 'OK', service: 'user-service', timestamp: new Date() });
+    res.json({
+        status: 'healthy',
+        service: 'user-service',
+        timestamp: new Date().toISOString(),
+        uptime: process.uptime()
+    });
 });
 
-// Connect to MongoDB
-mongoose.connect(process.env.MONGODB_URI || 'mongodb://mongodb:27017/learning-platform')
-  .then(() => console.log('Connected to MongoDB'))
-  .catch(err => console.error('MongoDB connection error:', err));
+app.get('/metrics', (req, res) => {
+    res.json({
+        service: 'user-service',
+        mongodb: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+        redis: redisClient.isReady ? 'connected' : 'disconnected'
+    });
+});
 
-const PORT = process.env.PORT || 3001;
+// ==================== ERROR HANDLER ====================
+app.use((err, req, res, next) => {
+    console.error(err.stack);
+    res.status(500).json({ 
+        message: 'Something went wrong!',
+        error: process.env.NODE_ENV === 'development' ? err.message : undefined
+    });
+});
+
+// ==================== START SERVER ====================
 app.listen(PORT, () => {
-  console.log(`User Service running on port ${PORT}`);
+    console.log(`✅ User Service running on port ${PORT}`);
+    console.log(`📍 Health check: http://localhost:${PORT}/health`);
 });
+
+// Graceful shutdown
+process.on('SIGTERM', () => {
+    console.log('SIGTERM signal received: closing HTTP server');
+    mongoose.connection.close();
+    redisClient.quit();
+    process.exit(0);
+});
+
+module.exports = app;

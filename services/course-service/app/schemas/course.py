@@ -1,57 +1,70 @@
-from pydantic import BaseModel, Field
-from typing import Optional, List
+from pydantic import BaseModel
 from datetime import datetime
+from typing import Optional, List
 
-class LessonBase(BaseModel):
+# Course Schemas
+class CourseCreate(BaseModel):
     title: str
-    content_type: str
-    content_url: Optional[str] = None
-    duration_minutes: int
-    order: int
-    is_free: bool = False
-
-class LessonCreate(LessonBase):
-    pass
-
-class Lesson(LessonBase):
-    id: int
-    course_id: int
-    
-    class Config:
-        from_attributes = True
-
-class CourseBase(BaseModel):
-    title: str = Field(..., min_length=1, max_length=200)
-    description: Optional[str] = None
+    description: str
     price: float = 0
-    level: str
-    category: str
-    thumbnail_url: Optional[str] = None
-    duration_hours: float
+    category: Optional[str] = None
+    level: Optional[str] = None
+    thumbnail: Optional[str] = None
 
-class CourseCreate(CourseBase):
-    pass
+class CourseUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    price: Optional[float] = None
+    category: Optional[str] = None
+    level: Optional[str] = None
+    thumbnail: Optional[str] = None
 
-class Course(CourseBase):
-    id: int
-    instructor_id: int
-    is_published: bool
+class CourseResponse(BaseModel):
+    id: str
+    title: str
+    description: str
+    price: float
+    instructor_id: str
+    thumbnail: Optional[str]
+    category: Optional[str]
+    level: Optional[str]
     created_at: datetime
-    updated_at: datetime
-    lessons: List[Lesson] = []
     
     class Config:
         from_attributes = True
 
-class EnrollmentCreate(BaseModel):
-    course_id: int
+# Lesson Schemas
+class LessonCreate(BaseModel):
+    title: str
+    content: str
+    video_url: Optional[str] = None
+    duration: int = 0
+    order: int = 0
 
-class Enrollment(BaseModel):
-    id: int
-    user_id: int
-    course_id: int
-    enrolled_at: datetime
+class LessonResponse(BaseModel):
+    id: str
+    course_id: str
+    title: str
+    content: str
+    video_url: Optional[str]
+    duration: int
+    order: int
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+# Enrollment Schemas
+class EnrollmentCreate(BaseModel):
+    user_id: str
+    course_id: str
+
+class EnrollmentResponse(BaseModel):
+    id: str
+    user_id: str
+    course_id: str
     progress: float
+    enrolled_at: datetime
     completed_at: Optional[datetime]
     
     class Config:

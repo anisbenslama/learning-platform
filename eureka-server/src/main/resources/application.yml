@@ -1,0 +1,24 @@
+server:
+  port: 8761
+
+spring:
+  application:
+    name: eureka-server
+
+eureka:
+  client:
+    # Ce serveur ne s'enregistre pas lui-même
+    register-with-eureka: false
+    fetch-registry: false
+  server:
+    # Désactiver l'auto-préservation pour le développement
+    enable-self-preservation: false
+    # Délai d'attente pour la synchronisation
+    wait-time-in-ms-when-sync-empty: 0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+        

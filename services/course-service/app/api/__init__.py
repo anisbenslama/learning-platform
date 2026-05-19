@@ -1,1 +1,1 @@
-from .courses import router
+from app.api.courses import router
